@@ -3,7 +3,7 @@ module github.com/batorgil-it/qpay-go-otel
 go 1.26.1
 
 require (
-	github.com/batorgil-it/qpay-go v1.1.5
+	github.com/batorgil-it/qpay-go v1.0.0
 	go.opentelemetry.io/otel v1.43.0
 	go.opentelemetry.io/otel/trace v1.43.0
 )
