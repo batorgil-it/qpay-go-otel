@@ -165,8 +165,8 @@ func registerV2HttpHooks(tracer trace.Tracer, proc *v2.Processor) error {
 	if err := proc.Before("qpay:http_request").Register(
 		"otel:http_request:before",
 		func(ctx *v2.Context) {
-			// ctx.Statement.Context now holds the operation span as active parent.
-			_, span := tracer.Start(
+			// ctx.Statement.Context holds the operation span as active parent.
+			newCtx, span := tracer.Start(
 				ctx.Statement.Context,
 				"http_request",
 				trace.WithSpanKind(trace.SpanKindClient),
@@ -177,6 +177,8 @@ func registerV2HttpHooks(tracer trace.Tracer, proc *v2.Processor) error {
 				),
 			)
 			ctx.Statement.Settings.Store(httpSpanKey, span)
+			// Propagate so auth/refresh spans become children of this span.
+			ctx.Statement.Context = newCtx
 		},
 	); err != nil {
 		return err
@@ -296,7 +298,7 @@ func registerQuickHttpHooks(tracer trace.Tracer, proc *quick.Processor) error {
 	if err := proc.Before("qpay:http_request").Register(
 		"otel:http_request:before",
 		func(ctx *quick.Context) {
-			_, span := tracer.Start(
+			newCtx, span := tracer.Start(
 				ctx.Statement.Context,
 				"http_request",
 				trace.WithSpanKind(trace.SpanKindClient),
@@ -307,6 +309,7 @@ func registerQuickHttpHooks(tracer trace.Tracer, proc *quick.Processor) error {
 				),
 			)
 			ctx.Statement.Settings.Store(httpSpanKey, span)
+			ctx.Statement.Context = newCtx
 		},
 	); err != nil {
 		return err
