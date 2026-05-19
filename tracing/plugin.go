@@ -36,7 +36,8 @@ import (
 
 const (
 	instrumentationName = "github.com/batorgil-it/qpay-go/opentelemetry/tracing"
-	spanKey             = "otel:span"
+	spanKey             = "otel:span"      // operation-level span
+	httpSpanKey         = "otel:http:span" // http_request-level span (child of operation)
 )
 
 // Option configures the tracing plugin.
@@ -93,7 +94,6 @@ func (p *V2Plugin) Initialize(h v2.Hooks) error {
 	ops := []entry{
 		{cb.Auth(), "qpay:auth"},
 		{cb.RefreshAuth(), "qpay:refresh_auth"},
-		{cb.HttpRequest(), "qpay:http_request"},
 		{cb.CreateInvoice(), "qpay:create_invoice"},
 		{cb.CreateEbarimtInvoice(), "qpay:create_ebarimt_invoice"},
 		{cb.GetInvoice(), "qpay:get_invoice"},
@@ -112,14 +112,17 @@ func (p *V2Plugin) Initialize(h v2.Hooks) error {
 			return err
 		}
 	}
-	return nil
+
+	// http_request is nested inside each operation — use a separate key and
+	// a fixed span name so it doesn't collide with the operation-level span.
+	return registerV2HttpHooks(p.tracer, cb.HttpRequest())
 }
 
 func registerV2Hooks(tracer trace.Tracer, proc *v2.Processor, defaultName string) error {
 	if err := proc.Before(defaultName).Register(
 		"otel:"+defaultName+":before",
 		func(ctx *v2.Context) {
-			_, span := tracer.Start(
+			newCtx, span := tracer.Start(
 				ctx.Statement.Context,
 				ctx.Statement.Operation,
 				trace.WithSpanKind(trace.SpanKindClient),
@@ -130,6 +133,8 @@ func registerV2Hooks(tracer trace.Tracer, proc *v2.Processor, defaultName string
 				),
 			)
 			ctx.Statement.Settings.Store(spanKey, span)
+			// Propagate so nested spans (http_request) become children.
+			ctx.Statement.Context = newCtx
 		},
 	); err != nil {
 		return err
@@ -139,6 +144,48 @@ func registerV2Hooks(tracer trace.Tracer, proc *v2.Processor, defaultName string
 		"otel:"+defaultName+":after",
 		func(ctx *v2.Context) {
 			v, ok := ctx.Statement.Settings.Load(spanKey)
+			if !ok {
+				return
+			}
+			span := v.(trace.Span)
+			if ctx.Error != nil {
+				span.RecordError(ctx.Error)
+				span.SetStatus(codes.Error, ctx.Error.Error())
+			} else {
+				span.SetStatus(codes.Ok, "")
+			}
+			span.End()
+		},
+	)
+}
+
+// registerV2HttpHooks wires a child span around the actual HTTP call.
+// It uses httpSpanKey (not spanKey) to avoid colliding with the operation span.
+func registerV2HttpHooks(tracer trace.Tracer, proc *v2.Processor) error {
+	if err := proc.Before("qpay:http_request").Register(
+		"otel:http_request:before",
+		func(ctx *v2.Context) {
+			// ctx.Statement.Context now holds the operation span as active parent.
+			_, span := tracer.Start(
+				ctx.Statement.Context,
+				"http_request",
+				trace.WithSpanKind(trace.SpanKindClient),
+				trace.WithAttributes(
+					attribute.String("rpc.service", "qpay"),
+					attribute.String("http.method", ctx.Statement.API.Method),
+					attribute.String("url.path", ctx.Statement.API.Url+ctx.Statement.URLExt),
+				),
+			)
+			ctx.Statement.Settings.Store(httpSpanKey, span)
+		},
+	); err != nil {
+		return err
+	}
+
+	return proc.After("qpay:http_request").Register(
+		"otel:http_request:after",
+		func(ctx *v2.Context) {
+			v, ok := ctx.Statement.Settings.Load(httpSpanKey)
 			if !ok {
 				return
 			}
@@ -201,14 +248,15 @@ func (p *QuickPlugin) Initialize(h quick.Hooks) error {
 			return err
 		}
 	}
-	return nil
+
+	return registerQuickHttpHooks(p.tracer, cb.HttpRequest())
 }
 
 func registerQuickHooks(tracer trace.Tracer, proc *quick.Processor, defaultName string) error {
 	if err := proc.Before(defaultName).Register(
 		"otel:"+defaultName+":before",
 		func(ctx *quick.Context) {
-			_, span := tracer.Start(
+			newCtx, span := tracer.Start(
 				ctx.Statement.Context,
 				ctx.Statement.Operation,
 				trace.WithSpanKind(trace.SpanKindClient),
@@ -219,6 +267,7 @@ func registerQuickHooks(tracer trace.Tracer, proc *quick.Processor, defaultName 
 				),
 			)
 			ctx.Statement.Settings.Store(spanKey, span)
+			ctx.Statement.Context = newCtx
 		},
 	); err != nil {
 		return err
@@ -228,6 +277,45 @@ func registerQuickHooks(tracer trace.Tracer, proc *quick.Processor, defaultName 
 		"otel:"+defaultName+":after",
 		func(ctx *quick.Context) {
 			v, ok := ctx.Statement.Settings.Load(spanKey)
+			if !ok {
+				return
+			}
+			span := v.(trace.Span)
+			if ctx.Error != nil {
+				span.RecordError(ctx.Error)
+				span.SetStatus(codes.Error, ctx.Error.Error())
+			} else {
+				span.SetStatus(codes.Ok, "")
+			}
+			span.End()
+		},
+	)
+}
+
+func registerQuickHttpHooks(tracer trace.Tracer, proc *quick.Processor) error {
+	if err := proc.Before("qpay:http_request").Register(
+		"otel:http_request:before",
+		func(ctx *quick.Context) {
+			_, span := tracer.Start(
+				ctx.Statement.Context,
+				"http_request",
+				trace.WithSpanKind(trace.SpanKindClient),
+				trace.WithAttributes(
+					attribute.String("rpc.service", "qpay"),
+					attribute.String("http.method", ctx.Statement.API.Method),
+					attribute.String("url.path", ctx.Statement.API.Url+ctx.Statement.URLExt),
+				),
+			)
+			ctx.Statement.Settings.Store(httpSpanKey, span)
+		},
+	); err != nil {
+		return err
+	}
+
+	return proc.After("qpay:http_request").Register(
+		"otel:http_request:after",
+		func(ctx *quick.Context) {
+			v, ok := ctx.Statement.Settings.Load(httpSpanKey)
 			if !ok {
 				return
 			}
