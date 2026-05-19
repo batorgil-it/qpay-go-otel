@@ -91,6 +91,8 @@ func (p *V2Plugin) Initialize(h v2.Hooks) error {
 		name string
 	}
 	ops := []entry{
+		{cb.Auth(), "qpay:auth"},
+		{cb.RefreshAuth(), "qpay:refresh_auth"},
 		{cb.CreateInvoice(), "qpay:create_invoice"},
 		{cb.CreateEbarimtInvoice(), "qpay:create_ebarimt_invoice"},
 		{cb.GetInvoice(), "qpay:get_invoice"},
@@ -176,6 +178,8 @@ func (p *QuickPlugin) Initialize(h quick.Hooks) error {
 		name string
 	}
 	ops := []entry{
+		{cb.Auth(), "qpay:auth"},
+		{cb.RefreshAuth(), "qpay:refresh_auth"},
 		{cb.CreateCompany(), "qpay:create_company"},
 		{cb.CreatePerson(), "qpay:create_person"},
 		{cb.UpdateCompany(), "qpay:update_company"},
