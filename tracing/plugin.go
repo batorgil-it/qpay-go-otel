@@ -93,6 +93,7 @@ func (p *V2Plugin) Initialize(h v2.Hooks) error {
 	ops := []entry{
 		{cb.Auth(), "qpay:auth"},
 		{cb.RefreshAuth(), "qpay:refresh_auth"},
+		{cb.HttpRequest(), "qpay:http_request"},
 		{cb.CreateInvoice(), "qpay:create_invoice"},
 		{cb.CreateEbarimtInvoice(), "qpay:create_ebarimt_invoice"},
 		{cb.GetInvoice(), "qpay:get_invoice"},
